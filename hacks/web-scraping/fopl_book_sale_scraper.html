@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Web Scraping an FOPL Book Sale Catalog: my hacks</title>
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 760px; margin: 2rem auto; padding: 0 1rem; line-height: 1.5; }
+  pre { background: #f4f4f4; padding: .75rem; border-radius: 6px; white-space: pre-wrap; }
+  h2 { margin-top: 2rem; }
+</style>
+</head>
+<body>
+<h1>Web Scraping an FOPL Book Sale Catalog</h1>
+<p>Aaditya Prem. Lesson: <a href="https://pages.opencodingsociety.com/js/web-scraping/2027">pages.opencodingsociety.com/js/web-scraping/2027</a>.
+Open this file in a browser and every hack runs. Each test's output is printed under its heading and also written in the comments.</p>
+
+<h2>Popcorn Hack 1 · Find the first book listing</h2>
+<pre id="hack1"></pre>
+
+<h2>Popcorn Hack 2 · Repair a repeated book</h2>
+<pre id="hack2"></pre>
+
+<h2>Popcorn Hack 3 · Test a missing price and a cutoff</h2>
+<pre id="hack3"></pre>
+
+<h2>Homework Hack · Build the book shortlist</h2>
+<pre id="homework"></pre>
+
+<h2>Reflections</h2>
+<p><b>Reflection #1.</b> Before running, the <code>h2</code> selector returns the page heading, "FOPL book sale catalog", not a book.
+To read the book title instead, I select <code>.book-title</code>.</p>
+<p><b>Reflection #2.</b> If the maintainer renames the <code>book-title</code> class to <code>title</code>, the line <code>row.querySelector(".book-title")</code> breaks.
+It returns <code>null</code>, so reading <code>.textContent</code> throws an error.
+The smallest fix is changing that one selector to <code>".title"</code>. In my homework it's in one place, <code>TITLE_SELECTOR</code>, so it's a one-word edit.</p>
+
+<script>
+// The sample catalog from the lesson (fictional listings and prices).
+const MISSING_KEY  = `<li class="book-listing" data-genre="Mystery"><b class="book-title">The Missing Key</b> <span class="price" data-cents="498">$4.98</span></li>`;
+const SILENT_CLOCK = `<li class="book-listing" data-genre="Mystery"><b class="book-title">The Silent Clock</b> <em>Sold out</em></li>`;
+const COASTAL      = `<li class="book-listing" data-genre="Travel"><b class="book-title">Coastal Trails</b> <span class="price" data-cents="495">$4.95</span></li>`;
+const LOCKED_ROOM  = `<li class="book-listing" data-genre="Mystery"><b class="book-title">The Locked Room</b> <span class="price" data-cents="500">$5.00</span></li>`;
+const LAST_CLUE    = `<li class="book-listing" data-genre="Mystery"><b class="book-title">The Last Clue</b> <span class="price" data-cents="499">$4.99</span></li>`;
+
+// Builds a catalog page from a list of rows, then parses it into a document.
+function catalog(rows) {
+  const source = `<h2>FOPL book sale catalog</h2>\n<ol>\n${rows.join("\n")}\n</ol>`;
+  return new DOMParser().parseFromString(source, "text/html");
+}
+
+function show(id, lines) {
+  document.getElementById(id).textContent = lines.join("\n");
+}
+
+// ---------- Popcorn Hack 1 ----------
+// The starter used page.querySelector("h2"), which prints "FOPL book sale catalog".
+// I changed the selector to ".book-title" so it reads the book's title.
+function firstTitle(page) {
+  return page.querySelector(".book-title").textContent;
+}
+const renamed = MISSING_KEY.replace("The Missing Key", "The Second Key");
+show("hack1", [
+  "Test 1, original catalog:      " + firstTitle(catalog([MISSING_KEY])),  // The Missing Key
+  "Test 2, renamed in the HTML:   " + firstTitle(catalog([renamed])),      // The Second Key
+  "",
+  "Why the same selector still works: it finds the element by its class, book-title,",
+  "not by the words inside it, so whatever title is in that element is what it reads.",
+]);
+
+// ---------- Popcorn Hack 2 ----------
+// Bug: page.querySelector(".book-title") searched the whole page, so every row got the first title.
+// Fix: row.querySelector(".book-title") only searches inside the current row.
+function allTitles(page) {
+  const names = [];
+  for (const row of page.querySelectorAll(".book-listing")) {
+    const bookTitle = row.querySelector(".book-title");
+    names.push(bookTitle.textContent);
+  }
+  return names;
+}
+const threeBooks = allTitles(catalog([MISSING_KEY, COASTAL, LOCKED_ROOM]));
+const fourBooks  = allTitles(catalog([MISSING_KEY, COASTAL, LOCKED_ROOM, LAST_CLUE]));
+show("hack2", [
+  "Test 1, three books (" + threeBooks.length + " names):",
+  ...threeBooks,                     // The Missing Key / Coastal Trails / The Locked Room
+  "",
+  "Test 2, added a fourth book (" + fourBooks.length + " names):",
+  ...fourBooks,                      // ... plus The Last Clue
+]);
+
+// ---------- Popcorn Hack 3 ----------
+// Bug: "<= 500" let The Locked Room in at exactly $5.00. "Under five dollars" means "< 500".
+// The "if (!price) continue;" line skips The Silent Clock, which has no price element.
+function underFive(page) {
+  const matches = [];
+  for (const row of page.querySelectorAll(".book-listing")) {
+    const price = row.querySelector(".price");
+    if (!price) continue;
+    if (Number(price.dataset.cents) < 500) {
+      matches.push(row.querySelector(".book-title").textContent);
+    }
+  }
+  return matches.join(", ");
+}
+show("hack3", [
+  "Test 1, original order:          " + underFive(catalog([MISSING_KEY, SILENT_CLOCK, COASTAL, LOCKED_ROOM])),  // The Missing Key, Coastal Trails
+  "Test 2, Silent Clock moved to top: " + underFive(catalog([SILENT_CLOCK, MISSING_KEY, COASTAL, LOCKED_ROOM])),  // The Missing Key, Coastal Trails
+  "",
+  "Same answer both times, because each price is read from inside its own row,",
+  "so moving the sold-out row can't shift any price onto a different book.",
+]);
+
+// ---------- Homework Hack ----------
+const TITLE_SELECTOR = ".book-title";
+
+// One line per book in the genre that costs less than the cutoff, read from the same row.
+function shortlist(page, genre, cutoffCents) {
+  const lines = [];
+  for (const row of page.querySelectorAll(".book-listing")) {
+    if (row.dataset.genre !== genre) continue;       // wrong genre (Coastal Trails is Travel)
+    const price = row.querySelector(".price");
+    if (!price) continue;                             // sold out, no price (The Silent Clock)
+    const cents = Number(price.dataset.cents);
+    if (!(cents < cutoffCents)) continue;             // not under the cutoff (The Locked Room is exactly 500)
+    const title = row.querySelector(TITLE_SELECTOR).textContent;
+    lines.push(title + " — " + price.textContent);
+  }
+  return lines.length ? lines : ["No matches"];
+}
+
+const genre = "Mystery";
+let cutoffCents = 500;
+
+// Test 1: the original catalog.
+// Output: The Missing Key — $4.98
+// Excluded: The Silent Clock is sold out, so it has no price to compare.
+//           Coastal Trails is $4.95 but it's Travel, not Mystery.
+//           The Locked Room is exactly $5.00, and "under five dollars" means less than 500 cents.
+const test1 = shortlist(catalog([MISSING_KEY, SILENT_CLOCK, COASTAL, LOCKED_ROOM]), genre, cutoffCents);
+
+// Test 2: added The Last Clue, a mystery at $4.99 (499 cents).
+// Output: The Missing Key — $4.98
+//         The Last Clue — $4.99
+const withLastClue = catalog([MISSING_KEY, SILENT_CLOCK, COASTAL, LOCKED_ROOM, LAST_CLUE]);
+const test2 = shortlist(withLastClue, genre, cutoffCents);
+
+// Test 3: cutoff lowered to 495 cents. 498 and 499 aren't under 495.
+// Output: No matches
+cutoffCents = 495;
+const test3 = shortlist(withLastClue, genre, cutoffCents);
+
+// Restored the 500-cent cutoff.
+cutoffCents = 500;
+
+show("homework", [
+  "Test 1, original catalog, cutoff 500:",
+  ...test1,
+  "",
+  "Test 2, added The Last Clue ($4.99), cutoff 500:",
+  ...test2,
+  "",
+  "Test 3, cutoff lowered to 495:",
+  ...test3,
+  "",
+  "Cutoff restored to " + cutoffCents + ".",
+]);
+</script>
+</body>
+</html>
